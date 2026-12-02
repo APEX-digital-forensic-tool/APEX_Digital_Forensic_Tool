@@ -1525,6 +1525,7 @@ export function App() {
                   [
                     "BACKEND_START_TIMEOUT",
                     "BACKEND_START_FAILED",
+                    "DESKTOP_CONNECTION_FAILED",
                     "BACKEND_STOPPED",
                     "PYTHON_RUNTIME_MISSING",
                     "DATA_DIRECTORY_IN_USE",
