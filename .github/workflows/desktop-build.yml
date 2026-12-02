@@ -146,6 +146,11 @@ jobs:
           APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      - name: Smoke-test packaged Windows app
+        if: runner.os == 'Windows'
+        run: '& .\frontend\release\win-unpacked\APEX.exe --apex-smoke-test'
+        env:
+          APEX_SMOKE_DATA_DIR: ${{ runner.temp }}/apex-smoke-data
       - name: Remove temporary notarization key
         if: always() && inputs.signed && runner.os == 'macOS'
         shell: bash

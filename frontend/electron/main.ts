@@ -12,12 +12,14 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
 import { dirname, join, resolve } from "node:path";
 import {
+  appendFileSync,
   chmodSync,
   existsSync,
   mkdirSync,
   readFileSync,
   renameSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { pathToFileURL } from "node:url";
@@ -126,6 +128,47 @@ const session = createServerSession({
 let pageURL = "";
 const fail = (code: string) => ({ ok: false, error: { code } });
 
+/** Logs only safe metadata so Windows connection failures can be diagnosed without
+ * recording paths, tokens, request payloads, or raw backend stderr.
+ */
+function safeDiagnosticField(value: unknown) {
+  return typeof value === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(value)
+    ? value
+    : undefined;
+}
+function logIpcFailure(channel: string, args: unknown[], error: unknown) {
+  try {
+    const detail =
+      error instanceof Error ? (error as NodeJS.ErrnoException) : undefined;
+    const file = join(app.getPath("userData"), "desktop-errors.log");
+    if (existsSync(file) && statSync(file).size >= 256 * 1024) {
+      rmSync(`${file}.1`, { force: true });
+      renameSync(file, `${file}.1`);
+    }
+    const operation =
+      channel === "apex:invoke" &&
+      typeof args[0] === "string" &&
+      operations.has(args[0])
+        ? args[0]
+        : undefined;
+    appendFileSync(
+      file,
+      `${JSON.stringify({
+        time: new Date().toISOString(),
+        channel,
+        ...(operation ? { operation } : {}),
+        engine_ready: Boolean(backendURL),
+        engine_startup_code: safeDiagnosticField(backendError) ?? null,
+        error_type: safeDiagnosticField(detail?.name) ?? "Error",
+        error_code: safeDiagnosticField(detail?.code) ?? null,
+      })}\n`,
+      { encoding: "utf8", mode: 0o600 },
+    );
+  } catch {
+    // Diagnostics must never change the renderer response.
+  }
+}
+
 /** A file in userData: unreadable reads as null; writes go through a 0600 temp file and rename. */
 function userDataFile(name: string): TextFile {
   const path = () => join(app.getPath("userData"), name);
@@ -187,7 +230,8 @@ function handle(
     if (!trusted(event)) return fail("DESKTOP_SENDER_DENIED");
     try {
       return await callback(event, ...args);
-    } catch {
+    } catch (error) {
+      logIpcFailure(name, args, error);
       return fail("DESKTOP_CONNECTION_FAILED");
     }
   });
